@@ -1,0 +1,14 @@
+{
+  "name": "melodi_contacts",
+  "title": "MELODI Contacts & CRM",
+  "version": "1.0.0",
+  "description": "Répertoire universel des contacts, clients, fournisseurs, adresses et canaux de communication.",
+  "author": "BYT3LAB",
+  "category": "crm",
+  "icon": "contacts",
+  "depends": [
+    "base",
+    "melodi_geo"
+  ],
+  "depends_python": []
+}
