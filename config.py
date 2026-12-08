@@ -1,18 +1,23 @@
 from __future__ import annotations
 
+from core import get_prefix_table
 from core.db.base_module_tables import BaseModuleTables
 
 MODULE_NAME = "melodi_contacts"
-PREFIX_TABLE = "ml_base_"
+PREFIX_TABLE = get_prefix_table(MODULE_NAME)
 
 
 class ContactTables(BaseModuleTables):
+    """Tables SQL dynamiquement préfixées pour melodi_contacts."""
+
     CONTACTS = f"{PREFIX_TABLE}contacts"
-    CONTACT_ADDRESSES = f"{PREFIX_TABLE}contact_addresses"
-    CONTACT_CHANNELS = f"{PREFIX_TABLE}contact_channels"
-    CONTACT_CATEGORIES = f"{PREFIX_TABLE}contact_categories"
-    CONTACT_CATEGORY_REL = f"{PREFIX_TABLE}contact_category_rel"
-    CONTACT_COMPANY_REL = f"{PREFIX_TABLE}contact_company_rel"
-    GEO_COUNTRIES = f"{PREFIX_TABLE}geo_countries"
-    GEO_REGIONS = f"{PREFIX_TABLE}geo_regions"
-    GEO_CITIES = f"{PREFIX_TABLE}geo_cities"
+    ADDRESSES = f"{PREFIX_TABLE}addresses"
+    CHANNELS = f"{PREFIX_TABLE}channels"
+
+
+class ContactConfig:
+    DEFAULT_LIMIT = 50
+    MAX_LIMIT = 500
+    DEFAULT_SOURCE_MODULE = "melodi_contacts"
+    VALID_TYPES = ("person", "company")
+    VALID_CHANNEL_TYPES = ("email", "phone", "mobile", "whatsapp", "linkedin", "website", "other")

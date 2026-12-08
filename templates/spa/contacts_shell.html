@@ -1,0 +1,73 @@
+<link rel="stylesheet" href="{{ _url('static', {'module': 'melodi_contacts', 'path': ['spa', 'contacts', 'contacts.css']}) }}">
+
+<div class="container-fluid py-3 px-3 px-md-4 melodi-contacts-spa">
+  <script type="application/json" id="melodi-contacts-i18n">{{ {
+    'title': t('contacts.title', 'Annuaire des Contacts'),
+    'subtitle': t('contacts.subtitle', 'Référentiel universel autonome des particuliers, entreprises, clients, fournisseurs et membres.'),
+    'refresh': t('contacts.refresh', 'Actualiser'),
+    'newContact': t('contacts.new_contact', 'Nouveau contact'),
+    'tabAll': t('contacts.tab_all', 'Tous'),
+    'tabPersons': t('contacts.tab_persons', 'Particuliers'),
+    'tabCompanies': t('contacts.tab_companies', 'Entreprises'),
+    'kpiTotal': t('contacts.kpi_total', 'Total'),
+    'kpiPersons': t('contacts.kpi_persons', 'Particuliers'),
+    'kpiCompanies': t('contacts.kpi_companies', 'Entreprises'),
+    'kpiCustomers': t('contacts.kpi_customers', 'Clients'),
+    'searchPlaceholder': t('contacts.search_placeholder', 'Rechercher par nom, email, téléphone...'),
+    'filterSourcePlaceholder': t('contacts.filter_source_placeholder', 'Filtrer par module origine (ex: byt3lab_asso)...'),
+    'colName': t('contacts.col_name', 'Nom / Raison sociale'),
+    'colType': t('contacts.col_type', 'Type'),
+    'colContact': t('contacts.col_contact', 'Coordonnées'),
+    'colRoles': t('contacts.col_roles', 'Rôles'),
+    'colSource': t('contacts.col_source', 'Origine'),
+    'colActions': t('contacts.col_actions', 'Actions'),
+    'typePerson': t('contacts.type_person', 'Particulier'),
+    'typeCompany': t('contacts.type_company', 'Entreprise'),
+    'roleCustomer': t('contacts.role_customer', 'Client'),
+    'roleSupplier': t('contacts.role_supplier', 'Fournisseur'),
+    'roleMember': t('contacts.role_member', 'Membre'),
+    'rolePartner': t('contacts.role_partner', 'Partenaire'),
+    'fieldType': t('contacts.field_type', 'Type de tiers'),
+    'fieldFirstName': t('contacts.field_first_name', 'Prénom'),
+    'fieldLastName': t('contacts.field_last_name', 'Nom'),
+    'fieldCompanyName': t('contacts.field_company_name', 'Raison sociale'),
+    'fieldDisplayName': t('contacts.field_display_name', 'Nom affiché'),
+    'fieldEmail': t('contacts.field_email', 'Email'),
+    'fieldPhone': t('contacts.field_phone', 'Téléphone'),
+    'fieldTaxId': t('contacts.field_tax_id', 'NIU / Identifiant fiscal'),
+    'fieldCountry': t('contacts.field_country', 'Code pays ISO'),
+    'fieldNotes': t('contacts.field_notes', 'Notes'),
+    'edit': t('contacts.edit', 'Modifier'),
+    'delete': t('contacts.delete', 'Supprimer'),
+    'save': t('contacts.save', 'Enregistrer'),
+    'cancel': t('contacts.cancel', 'Annuler'),
+    'deleteConfirm': t('contacts.delete_confirm', 'Confirmer la suppression définitive de ce contact ?'),
+    'savedSuccess': t('contacts.saved_success', 'Contact enregistré avec succès.'),
+    'deletedSuccess': t('contacts.deleted_success', 'Contact supprimé avec succès.'),
+    'emptyTitle': t('contacts.empty_title', 'Aucun contact trouvé'),
+    'emptyDesc': t('contacts.empty_desc', 'Créez votre premier contact ou laissez un module métier alimenter l\'annuaire.')
+  } | tojson }}</script>
+
+  <div id="melodi-contacts-app">
+    {# Squelette de chargement serveur (zéro FOUC avant hydratation MelodiJS) #}
+    <div class="ds-card p-3 p-md-4">
+      <div class="d-flex flex-column flex-md-row justify-content-between gap-3 mb-4">
+        <div>
+          <div class="ds-skeleton-line mb-2" style="width: 220px; height: 28px;"></div>
+          <div class="ds-skeleton-line" style="width: 300px; height: 16px;"></div>
+        </div>
+        <div class="ds-skeleton-line" style="width: 160px; height: 40px;"></div>
+      </div>
+      <div class="row g-3 mb-4">
+        <div class="col-6 col-md-3"><div class="ds-skeleton-line" style="height: 76px;"></div></div>
+        <div class="col-6 col-md-3"><div class="ds-skeleton-line" style="height: 76px;"></div></div>
+        <div class="col-6 col-md-3"><div class="ds-skeleton-line" style="height: 76px;"></div></div>
+        <div class="col-6 col-md-3"><div class="ds-skeleton-line" style="height: 76px;"></div></div>
+      </div>
+      <div class="ds-skeleton-line mb-2" style="width: 100%; height: 48px;"></div>
+      <div class="ds-skeleton-line" style="width: 100%; height: 48px;"></div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="{{ _url('static', {'module': 'melodi_contacts', 'path': ['spa', 'contacts', 'app.js']}) }}"></script>

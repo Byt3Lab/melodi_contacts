@@ -1,14 +1,13 @@
 {
   "name": "melodi_contacts",
-  "title": "MELODI Contacts & CRM",
-  "version": "1.0.0",
-  "description": "Répertoire universel des contacts, clients, fournisseurs, adresses et canaux de communication.",
+  "title": "MELODI Contacts & Tiers",
+  "version": "2.0.0",
+  "description": "Annuaire universel autonome des tiers (particuliers, entreprises, clients, fournisseurs, membres, partenaires) avec adresses, canaux, VirtualFKs et traçabilité d'origine.",
   "author": "BYT3LAB",
   "category": "crm",
   "icon": "contacts",
   "depends": [
-    "base",
-    "melodi_geo"
+    "base"
   ],
   "depends_python": []
 }

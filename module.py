@@ -1,93 +1,174 @@
 from __future__ import annotations
 
 from typing import Any
-from core.module import ApplicationModule
-from modules.melodi_contacts.controllers.api import ContactsAPIController
-from modules.melodi_contacts.controllers.web import ContactsWebController
-from modules.melodi_contacts.repositories.contact_repository import ContactRepository
+
+from core.module import ApplicationModule, Permission
+from modules.melodi_contacts.config import ContactTables
+from modules.melodi_contacts.controllers.api import ContactAPIController
+from modules.melodi_contacts.controllers.web import ContactWebController
+from modules.melodi_contacts.services import ContactService
 
 
 class ContactsModule(ApplicationModule):
-    def __init__(self):
+    """Module de base autonome de répertoire universel des contacts & tiers."""
+
+    def __init__(self) -> None:
         super().__init__(name="melodi_contacts", router_name="melodi_contacts")
-        self.contact_repo: ContactRepository | None = None
+        self.contact_service: ContactService | None = None
 
-    async def load(self):
-        self.contact_repo = ContactRepository(self)
-
-        # 1. Routes API
-        self.api_router.add_route("/contacts", ContactsAPIController.get_contacts, methods=["GET"])
-        self.api_router.add_route("/contacts/<contact_id>", ContactsAPIController.get_contact, methods=["GET"])
-
-        self.api_admin_router.add_route("/contacts", ContactsAPIController.get_contacts, methods=["GET"])
-        self.api_admin_router.add_route("/contacts", ContactsAPIController.create_contact, methods=["POST"])
-        self.api_admin_router.add_route("/contacts/<contact_id>", ContactsAPIController.get_contact, methods=["GET"])
-        self.api_admin_router.add_route("/contacts/<contact_id>", ContactsAPIController.update_contact, methods=["PUT"])
-        self.api_admin_router.add_route("/contacts/<contact_id>", ContactsAPIController.delete_contact, methods=["DELETE"])
-        self.api_admin_router.add_route("/categories", ContactsAPIController.get_categories, methods=["GET"])
-
-        # 2. Routes Web
-        self.admin_router.add_route("/", ContactsWebController.index, methods=["GET"])
-
-        # 3. Actions Hooks
-        self.add_action("list_contacts", self.action_list_contacts)
-        self.add_action("get_contact", self.action_get_contact)
-        self.add_action("create_contact", self.action_create_contact)
-        self.add_action("update_contact", self.action_update_contact)
-
-        # 4. Navigation
-        self.add_navigation()
-
-    def add_navigation(self):
-        self.app.registry.add_nav_item(
-            {
-                "id": "nav_melodi_contacts",
-                "label": "Contacts",
-                "icon": "name=contacts&fill=white",
-                "url": "/admin/melodi_contacts/",
-                "priority": 65,
-                "module_name": self.name
-            },
-            zone="admin_sidebar"
-        )
-
-    async def action_list_contacts(self, payload: dict | None = None) -> list[dict[str, Any]]:
-        contacts = await self.contact_repo.get_all_contacts()
+    def _get_permissions(self) -> list[Permission]:
         return [
-            {
-                "contact_id": c.contact_id,
-                "name": c.company_name if not c.is_person else f"{c.first_name or ''} {c.last_name or ''}".strip(),
-                "email": c.email,
-                "phone": c.phone,
-                "is_person": c.is_person
-            }
-            for c in contacts
+            Permission(self, "contacts:read", description="Consulter l'annuaire des contacts et tiers"),
+            Permission(self, "contacts:write", description="Créer, modifier et supprimer les contacts et tiers"),
         ]
 
-    async def action_get_contact(self, payload: dict) -> dict[str, Any] | None:
-        contact_id = payload.get("contact_id")
-        c = await self.contact_repo.get_contact_by_id(contact_id)
-        if not c:
+    async def run_dev_migrations(self) -> None:
+        from modules.melodi_contacts.models import ContactAddressModel, ContactChannelModel, ContactModel
+
+        await self.app.db.create_all([ContactModel, ContactAddressModel, ContactChannelModel])
+
+    def _register_actions(self) -> None:
+        self.add_action("contacts.list", self.action_list_contacts)
+        self.add_action("contacts.get", self.action_get_contact)
+        self.add_action("contacts.save", self.action_save_contact)
+        self.add_action("contacts.find_or_create", self.action_find_or_create)
+        self.add_action("contacts.delete", self.action_delete_contact)
+        self.add_action("contacts.resolve", self.action_resolve)
+
+    def _register_routes(self) -> None:
+        for router in (self.api_router, self.api_admin_router):
+            router.add_route("/stats", ContactAPIController.stats, methods=["GET"])
+            router.add_route("/contacts", ContactAPIController.list_contacts, methods=["GET"])
+            router.add_route("/contacts", ContactAPIController.save_contact, methods=["POST"])
+            router.add_route("/contacts/<contact_id>", ContactAPIController.get_contact, methods=["GET"])
+            router.add_route("/contacts/<contact_id>", ContactAPIController.save_contact, methods=["PUT"])
+            router.add_route("/contacts/<contact_id>", ContactAPIController.delete_contact, methods=["DELETE"])
+            router.add_route("/resolve", ContactAPIController.resolve_batch, methods=["POST"])
+
+        self.admin_router.add_route("", ContactWebController.index, methods=["GET"])
+        self.admin_router.add_route("/", ContactWebController.index, methods=["GET"])
+
+    def _register_navigation(self) -> None:
+        perm_read = "melodi_contacts.contacts:read"
+        self.register_navigation(
+            id="melodi_contacts_root",
+            label="Contacts",
+            icon="name=contacts&fill=white",
+            url="/admin/melodi_contacts/#/all",
+            priority=38,
+            required_permission=perm_read,
+            children=[
+                {
+                    "id": "melodi_contacts_all",
+                    "label": "Tous les contacts",
+                    "icon": "name=groups&fill=white",
+                    "url": "/admin/melodi_contacts/#/all",
+                    "required_permission": perm_read,
+                },
+                {
+                    "id": "melodi_contacts_persons",
+                    "label": "Particuliers",
+                    "icon": "name=person&fill=white",
+                    "url": "/admin/melodi_contacts/#/persons",
+                    "required_permission": perm_read,
+                },
+                {
+                    "id": "melodi_contacts_companies",
+                    "label": "Entreprises & Organisations",
+                    "icon": "name=domain&fill=white",
+                    "url": "/admin/melodi_contacts/#/companies",
+                    "required_permission": perm_read,
+                },
+            ],
+        )
+
+    async def _integrate_with_geo(self) -> None:
+        await self.register_virtual_fk(
+            target_module="melodi_geo",
+            hook_name="country.before_delete",
+            source_table=ContactTables.CONTACTS,
+            source_column="country_code",
+            target_table="ml_melodi_geo_countries",
+            target_column="code_iso",
+            on_delete="SET_NULL",
+            description="Détache country_code d'un contact si le pays est supprimé.",
+        )
+
+    async def _integrate_with_branches(self) -> None:
+        await self.register_virtual_fk(
+            target_module="melodi_branches",
+            hook_name="branch.before_delete",
+            source_table=ContactTables.CONTACTS,
+            source_column="branch_id",
+            target_table="ml_melodi_branches_branches",
+            target_column="id",
+            on_delete="SET_NULL",
+            description="Détache branch_id d'un contact si l'agence est supprimée.",
+        )
+
+    async def load(self) -> None:
+        self.permissions = self._get_permissions()
+        self.contact_service = ContactService(self)
+
+        if getattr(getattr(self.app, "server", None), "app", None) and self.app.server.app.debug:
+            await self.run_dev_migrations()
+
+        self._register_actions()
+        self._register_routes()
+        self._register_navigation()
+
+        # Intégrations 100 % optionnelles (le module fonctionne seul sans geo ni branches)
+        await self.integration_with_module("melodi_geo", self._integrate_with_geo)
+        await self.integration_with_module("melodi_branches", self._integrate_with_branches)
+
+    # ─── Handlers d'Actions Inter-Modules ──────────────────────────────────────
+
+    async def action_list_contacts(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        p = payload or {}
+        assert self.contact_service is not None
+        return await self.contact_service.list_contacts(
+            search=p.get("search"),
+            contact_type=p.get("contact_type"),
+            is_customer=p.get("is_customer"),
+            is_supplier=p.get("is_supplier"),
+            is_member=p.get("is_member"),
+            is_partner=p.get("is_partner"),
+            source_module=p.get("source_module"),
+            branch_id=p.get("branch_id"),
+            active_only=bool(p.get("active_only", False)),
+            ids=p.get("ids"),
+            limit=p.get("limit"),
+            offset=p.get("offset"),
+        )
+
+    async def action_get_contact(self, payload: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        p = payload or {}
+        assert self.contact_service is not None
+        cid = p.get("contact_id") or p.get("id")
+        if not cid:
             return None
-        return {
-            "contact_id": c.contact_id,
-            "name": c.company_name if not c.is_person else f"{c.first_name or ''} {c.last_name or ''}".strip(),
-            "first_name": c.first_name,
-            "last_name": c.last_name,
-            "company_name": c.company_name,
-            "email": c.email,
-            "phone": c.phone,
-            "is_person": c.is_person
-        }
+        try:
+            return await self.contact_service.get_contact(str(cid))
+        except Exception:
+            return None
 
-    async def action_create_contact(self, payload: dict) -> dict[str, Any]:
-        c = await self.contact_repo.create_contact(payload)
-        return {"contact_id": c.contact_id}
+    async def action_save_contact(self, payload: dict[str, Any]) -> dict[str, Any]:
+        assert self.contact_service is not None
+        return await self.contact_service.save_contact(payload or {})
 
-    async def action_update_contact(self, payload: dict) -> dict[str, Any]:
-        contact_id = payload.get("contact_id")
-        c = await self.contact_repo.update_contact(contact_id, payload)
-        return {"success": bool(c)}
+    async def action_find_or_create(self, payload: dict[str, Any]) -> dict[str, Any]:
+        assert self.contact_service is not None
+        return await self.contact_service.find_or_create(payload or {})
+
+    async def action_delete_contact(self, payload: dict[str, Any]) -> dict[str, Any]:
+        p = payload or {}
+        assert self.contact_service is not None
+        return await self.contact_service.delete_contact(str(p.get("contact_id") or p.get("id") or ""))
+
+    async def action_resolve(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        p = payload or {}
+        assert self.contact_service is not None
+        return await self.contact_service.resolve_batch(p.get("contact_ids") or [])
 
 
 module = ContactsModule()

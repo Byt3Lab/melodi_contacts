@@ -1,239 +1,197 @@
-import uuid
-from core.db import Repository
-from modules.melodi_contacts.models.contact_model import ContactModel, ContactAddressModel, ContactChannelModel, ContactCategoryModel, ContactCategoryRel
-from core.orm import select
+from __future__ import annotations
 
-class ContactRepository(Repository):
-    async def get_all_contacts(self):
-        from sqlalchemy.orm import joinedload
-        from sqlalchemy import func
-        async with self.get_session() as session:
-            stmt = select(ContactModel).options(
-                joinedload(ContactModel.user),
-                joinedload(ContactModel.categories),
-                joinedload(ContactModel.companies)
-            ).order_by(func.coalesce(ContactModel.first_name, ContactModel.company_name, ''))
-            res = await session.execute(stmt)
-            return list(res.unique().scalars().all())
+from typing import Any, Sequence
 
-    async def get_contact_by_id(self, contact_id: str):
-        from sqlalchemy.orm import joinedload
-        async with self.get_session() as session:
-            stmt = select(ContactModel).options(
-                joinedload(ContactModel.user),
-                joinedload(ContactModel.categories),
-                joinedload(ContactModel.companies),
-                joinedload(ContactModel.employees),
-                joinedload(ContactModel.addresses),
-                joinedload(ContactModel.channels)
-            ).filter_by(contact_id=contact_id)
-            res = await session.execute(stmt)
-            return res.unique().scalars().first()
+from sqlalchemy import delete as sqla_delete, func, or_, select
 
-    async def create_contact(self, data: dict):
-        async with self.get_session() as session:
-            c_type = data.pop("type", "person")
-            data["is_person"] = (c_type == "person")
-            
-            # Gérer le nom de contact (le split en prénom/nom ou raison sociale)
-            if "name" in data:
-                full_name = data.pop("name") or ""
-                if data["is_person"]:
-                    parts = full_name.split(" ", 1)
-                    data["first_name"] = parts[0]
-                    data["last_name"] = parts[1] if len(parts) > 1 else ""
-                else:
-                    data["company_name"] = full_name
-            
-            # Extraire les rôles, adresses et canaux avant le filtrage
-            roles_str = data.pop("roles", "")
-            company_ids = data.pop("company_ids", [])
-            addresses_list = data.pop("addresses", [])
-            channels_list = data.pop("channels", [])
-            
-            # Ne garder que les colonnes valides pour le modèle
-            valid_keys = ContactModel.__mapper__.columns.keys()
-            filtered_data = {k: v for k, v in data.items() if k in valid_keys}
-            
-            c = ContactModel(**filtered_data)
-            
-            # Associer les catégories
-            if roles_str:
-                slugs = [s.strip() for s in roles_str.split(",") if s.strip()]
-                stmt_cats = select(ContactCategoryModel).where(ContactCategoryModel.slug.in_(slugs))
-                cats_res = await session.execute(stmt_cats)
-                c.categories = list(cats_res.scalars().all())
-                
-            # Associer les entreprises
-            if company_ids:
-                stmt_comps = select(ContactModel).where(ContactModel.contact_id.in_(company_ids))
-                comps_res = await session.execute(stmt_comps)
-                c.companies = list(comps_res.scalars().all())
-                
-            session.add(c)
+from modules.melodi_contacts.config import ContactConfig
+from modules.melodi_contacts.models.contact_model import (
+    ContactAddressModel,
+    ContactChannelModel,
+    ContactModel,
+)
 
-            # Associer les adresses
-            valid_addr_keys = ContactAddressModel.__mapper__.columns.keys()
-            for addr_data in addresses_list:
-                if not addr_data or (not addr_data.get("type") and not addr_data.get("street") and not addr_data.get("city")):
-                    continue
-                addr_dict = dict(addr_data)
-                addr_dict["contact_id"] = c.contact_id
-                if not addr_dict.get("address_id"):
-                    addr_dict["address_id"] = str(uuid.uuid4())
-                clean_addr = {k: v for k, v in addr_dict.items() if k in valid_addr_keys}
-                session.add(ContactAddressModel(**clean_addr))
 
-            # Associer les canaux de communication
-            valid_chan_keys = ContactChannelModel.__mapper__.columns.keys()
-            for chan_data in channels_list:
-                if not chan_data or (not chan_data.get("type") and not chan_data.get("value")):
-                    continue
-                chan_dict = dict(chan_data)
-                chan_dict["contact_id"] = c.contact_id
-                if not chan_dict.get("channel_id"):
-                    chan_dict["channel_id"] = str(uuid.uuid4())
-                clean_chan = {k: v for k, v in chan_dict.items() if k in valid_chan_keys}
-                session.add(ContactChannelModel(**clean_chan))
-                
-            await session.commit()
-            return c
+class ContactRepository:
+    def __init__(self, module: Any) -> None:
+        self.module = module
 
-    async def update_contact(self, contact_id: str, data: dict):
-        from sqlalchemy.orm import joinedload
-        async with self.get_session() as session:
-            stmt = select(ContactModel).options(
-                joinedload(ContactModel.categories),
-                joinedload(ContactModel.companies)
-            ).filter_by(contact_id=contact_id)
-            res = await session.execute(stmt)
-            c = res.unique().scalars().first()
-            if c:
-                c_type = data.pop("type", "person")
-                data["is_person"] = (c_type == "person")
-                
-                # Gérer le nom de contact (le split en prénom/nom ou raison sociale)
-                if "name" in data:
-                    full_name = data.pop("name") or ""
-                    if data["is_person"]:
-                        parts = full_name.split(" ", 1)
-                        data["first_name"] = parts[0]
-                        data["last_name"] = parts[1] if len(parts) > 1 else ""
-                        data["company_name"] = None
-                    else:
-                        data["company_name"] = full_name
-                        data["first_name"] = None
-                        data["last_name"] = None
-                
-                roles_str = data.pop("roles", "")
-                company_ids = data.pop("company_ids", [])
-                addresses_list = data.pop("addresses", [])
-                channels_list = data.pop("channels", [])
-                
-                valid_keys = ContactModel.__mapper__.columns.keys()
-                filtered_data = {k: v for k, v in data.items() if k in valid_keys}
-                
-                for k, v in filtered_data.items():
-                    setattr(c, k, v)
-                    
-                # Mettre à jour les catégories
-                if roles_str:
-                    slugs = [s.strip() for s in roles_str.split(",") if s.strip()]
-                    stmt_cats = select(ContactCategoryModel).where(ContactCategoryModel.slug.in_(slugs))
-                    cats_res = await session.execute(stmt_cats)
-                    c.categories = list(cats_res.scalars().all())
-                else:
-                    c.categories = []
-                    
-                # Mettre à jour les entreprises
-                if company_ids:
-                    stmt_comps = select(ContactModel).where(ContactModel.contact_id.in_(company_ids))
-                    comps_res = await session.execute(stmt_comps)
-                    c.companies = list(comps_res.scalars().all())
-                else:
-                    c.companies = []
+    def _clamp_pagination(self, limit: int | None, offset: int | None) -> tuple[int, int]:
+        lim = ContactConfig.DEFAULT_LIMIT if limit is None else max(1, min(int(limit), ContactConfig.MAX_LIMIT))
+        off = 0 if offset is None else max(0, int(offset))
+        return lim, off
 
-                # Mettre à jour les adresses
-                from sqlalchemy import delete as sqla_delete
-                await session.execute(sqla_delete(ContactAddressModel).where(ContactAddressModel.contact_id == contact_id))
-                valid_addr_keys = ContactAddressModel.__mapper__.columns.keys()
-                for addr_data in addresses_list:
-                    if not addr_data or (not addr_data.get("type") and not addr_data.get("street") and not addr_data.get("city")):
-                        continue
-                    addr_dict = dict(addr_data)
-                    addr_dict["contact_id"] = contact_id
-                    if not addr_dict.get("address_id"):
-                        addr_dict["address_id"] = str(uuid.uuid4())
-                    clean_addr = {k: v for k, v in addr_dict.items() if k in valid_addr_keys}
-                    session.add(ContactAddressModel(**clean_addr))
+    async def get_stats(self) -> dict[str, int]:
+        async with self.module.app.db.get_session() as session:
+            total = int((await session.execute(select(func.count(ContactModel.id)))).scalar() or 0)
+            persons = int(
+                (await session.execute(select(func.count(ContactModel.id)).where(ContactModel.contact_type == "person"))).scalar()
+                or 0
+            )
+            companies = int(
+                (await session.execute(select(func.count(ContactModel.id)).where(ContactModel.contact_type == "company"))).scalar()
+                or 0
+            )
+            customers = int(
+                (await session.execute(select(func.count(ContactModel.id)).where(ContactModel.is_customer.is_(True)))).scalar()
+                or 0
+            )
+            return {"total": total, "persons": persons, "companies": companies, "customers": customers}
 
-                # Mettre à jour les canaux de communication
-                await session.execute(sqla_delete(ContactChannelModel).where(ContactChannelModel.contact_id == contact_id))
-                valid_chan_keys = ContactChannelModel.__mapper__.columns.keys()
-                for chan_data in channels_list:
-                    if not chan_data or (not chan_data.get("type") and not chan_data.get("value")):
-                        continue
-                    chan_dict = dict(chan_data)
-                    chan_dict["contact_id"] = contact_id
-                    if not chan_dict.get("channel_id"):
-                        chan_dict["channel_id"] = str(uuid.uuid4())
-                    clean_chan = {k: v for k, v in chan_dict.items() if k in valid_chan_keys}
-                    session.add(ContactChannelModel(**clean_chan))
-                    
-                await session.commit()
-                return c
+    async def list_contacts(
+        self,
+        *,
+        search: str | None = None,
+        contact_type: str | None = None,
+        is_customer: bool | None = None,
+        is_supplier: bool | None = None,
+        is_member: bool | None = None,
+        is_partner: bool | None = None,
+        source_module: str | None = None,
+        branch_id: str | None = None,
+        active_only: bool = False,
+        ids: Sequence[str] | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> tuple[list[ContactModel], int]:
+        lim, off = self._clamp_pagination(limit, offset)
+        async with self.module.app.db.get_session() as session:
+            stmt = select(ContactModel)
+            if active_only:
+                stmt = stmt.where(ContactModel.is_active.is_(True))
+            if contact_type in ContactConfig.VALID_TYPES:
+                stmt = stmt.where(ContactModel.contact_type == contact_type)
+            if is_customer is True:
+                stmt = stmt.where(ContactModel.is_customer.is_(True))
+            if is_supplier is True:
+                stmt = stmt.where(ContactModel.is_supplier.is_(True))
+            if is_member is True:
+                stmt = stmt.where(ContactModel.is_member.is_(True))
+            if is_partner is True:
+                stmt = stmt.where(ContactModel.is_partner.is_(True))
+            if source_module:
+                stmt = stmt.where(ContactModel.source_module == source_module.strip())
+            if branch_id:
+                stmt = stmt.where(ContactModel.branch_id == branch_id.strip())
+            if ids:
+                norm_ids = [str(i).strip() for i in ids if i]
+                if norm_ids:
+                    stmt = stmt.where(ContactModel.id.in_(norm_ids))
+            if search:
+                q = search.strip().lower()
+                stmt = stmt.where(
+                    or_(
+                        func.lower(ContactModel.display_name).contains(q),
+                        func.lower(func.coalesce(ContactModel.code, "")).contains(q),
+                        func.lower(func.coalesce(ContactModel.email, "")).contains(q),
+                        func.lower(func.coalesce(ContactModel.phone, "")).contains(q),
+                        func.lower(func.coalesce(ContactModel.company_name, "")).contains(q),
+                        func.lower(func.coalesce(ContactModel.source_reference, "")).contains(q),
+                    )
+                )
+
+            total = int((await session.execute(select(func.count()).select_from(stmt.subquery()))).scalar() or 0)
+            rows = (
+                await session.execute(
+                    stmt.order_by(ContactModel.display_name.asc()).limit(lim).offset(off)
+                )
+            ).scalars().all()
+            return list(rows), total
+
+    async def get_contact(self, contact_id: str, session: Any = None) -> ContactModel | None:
+        if session is not None:
+            return (await session.execute(select(ContactModel).where(ContactModel.id == contact_id))).scalar_one_or_none()
+        async with self.module.app.db.get_session() as own:
+            return (await own.execute(select(ContactModel).where(ContactModel.id == contact_id))).scalar_one_or_none()
+
+    async def find_by_email_or_source(
+        self,
+        *,
+        email: str | None = None,
+        source_module: str | None = None,
+        source_entity_type: str | None = None,
+        source_entity_id: str | None = None,
+    ) -> ContactModel | None:
+        async with self.module.app.db.get_session() as session:
+            if source_module and source_entity_id:
+                stmt = select(ContactModel).where(
+                    ContactModel.source_module == source_module,
+                    ContactModel.source_entity_id == source_entity_id,
+                )
+                if source_entity_type:
+                    stmt = stmt.where(ContactModel.source_entity_type == source_entity_type)
+                found = (await session.execute(stmt.limit(1))).scalar_one_or_none()
+                if found:
+                    return found
+            if email:
+                return (
+                    await session.execute(
+                        select(ContactModel).where(func.lower(ContactModel.email) == email.strip().lower()).limit(1)
+                    )
+                ).scalar_one_or_none()
             return None
 
-    async def delete_contact(self, contact_id: str):
-        async with self.get_session() as session:
-            stmt = select(ContactModel).filter_by(contact_id=contact_id)
-            res = await session.execute(stmt)
-            c = res.scalars().first()
-            if c:
-                await session.delete(c)
-                from sqlalchemy import delete as sqla_delete
-                await session.execute(sqla_delete(ContactAddressModel).where(ContactAddressModel.contact_id == contact_id))
-                await session.execute(sqla_delete(ContactChannelModel).where(ContactChannelModel.contact_id == contact_id))
-                await session.execute(sqla_delete(ContactCategoryRel).where(ContactCategoryRel.contact_id == contact_id))
-                await session.commit()
-                return True
-            return False
+    async def create_contact(self, data: dict[str, Any], session: Any = None) -> ContactModel:
+        if session is not None:
+            obj = ContactModel(**data)
+            session.add(obj)
+            await session.flush()
+            await session.refresh(obj)
+            return obj
+        async with self.module.app.db.get_session() as own:
+            obj = ContactModel(**data)
+            own.add(obj)
+            await own.commit()
+            await own.refresh(obj)
+            return obj
 
-    async def get_contact_addresses(self, contact_id: str):
-        async with self.get_session() as session:
-            stmt = select(ContactAddressModel).filter_by(contact_id=contact_id)
-            res = await session.execute(stmt)
-            return list(res.scalars().all())
+    async def update_contact(self, contact_id: str, data: dict[str, Any], session: Any = None) -> ContactModel | None:
+        if session is not None:
+            obj = await self.get_contact(contact_id, session=session)
+            if not obj:
+                return None
+            for k, v in data.items():
+                setattr(obj, k, v)
+            await session.flush()
+            await session.refresh(obj)
+            return obj
+        async with self.module.app.db.get_session() as own:
+            obj = await self.get_contact(contact_id, session=own)
+            if not obj:
+                return None
+            for k, v in data.items():
+                setattr(obj, k, v)
+            await own.commit()
+            await own.refresh(obj)
+            return obj
 
-    async def create_address(self, data: dict):
-        async with self.get_session() as session:
-            addr = ContactAddressModel(**data)
-            session.add(addr)
+    async def delete_contact(self, contact_id: str, session: Any) -> None:
+        await session.execute(sqla_delete(ContactModel).where(ContactModel.id == contact_id))
+
+    async def add_address(self, contact_id: str, data: dict[str, Any]) -> ContactAddressModel:
+        async with self.module.app.db.get_session() as session:
+            obj = ContactAddressModel(contact_id=contact_id, **data)
+            session.add(obj)
             await session.commit()
-            return addr
+            await session.refresh(obj)
+            return obj
 
-    async def get_contact_channels(self, contact_id: str):
-        async with self.get_session() as session:
-            stmt = select(ContactChannelModel).filter_by(contact_id=contact_id)
-            res = await session.execute(stmt)
-            return list(res.scalars().all())
-
-    async def create_channel(self, data: dict):
-        async with self.get_session() as session:
-            chan = ContactChannelModel(**data)
-            session.add(chan)
+    async def delete_address(self, address_id: int) -> bool:
+        async with self.module.app.db.get_session() as session:
+            res = await session.execute(sqla_delete(ContactAddressModel).where(ContactAddressModel.id == int(address_id)))
             await session.commit()
-            return chan
+            return (res.rowcount or 0) > 0
 
-    async def get_all_categories(self):
-        async with self.get_session() as session:
-            stmt = select(ContactCategoryModel)
-            res = await session.execute(stmt)
-            return list(res.scalars().all())
-
-    async def create_category(self, data: dict):
-        async with self.get_session() as session:
-            cat = ContactCategoryModel(**data)
-            session.add(cat)
+    async def add_channel(self, contact_id: str, data: dict[str, Any]) -> ContactChannelModel:
+        async with self.module.app.db.get_session() as session:
+            obj = ContactChannelModel(contact_id=contact_id, **data)
+            session.add(obj)
             await session.commit()
-            return cat
+            await session.refresh(obj)
+            return obj
+
+    async def delete_channel(self, channel_id: int) -> bool:
+        async with self.module.app.db.get_session() as session:
+            res = await session.execute(sqla_delete(ContactChannelModel).where(ContactChannelModel.id == int(channel_id)))
+            await session.commit()
+            return (res.rowcount or 0) > 0

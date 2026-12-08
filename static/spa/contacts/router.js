@@ -1,0 +1,2 @@
+import{MelodiRouter as t}from"/static/base/melodiJS/index.js";const o={template:"<div></div>"},e=new t({mode:"hash",routes:[{path:"/",name:"contacts-root",component:o},{path:"/all",name:"contacts-all",component:o},{path:"/persons",name:"contacts-persons",component:o},{path:"/companies",name:"contacts-companies",component:o},{path:"*",name:"contacts-fallback",component:o}]});export{e as router};
+//# sourceMappingURL=router.js.map
