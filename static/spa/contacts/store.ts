@@ -18,6 +18,9 @@ export const store = new MelodiStore({
     activeTab: 'all', // all | persons | companies
     stats: { total: 0, persons: 0, companies: 0, customers: 0 },
     items: [] as any[],
+    total: 0,
+    page: 1,
+    perPage: 20,
     search: '',
     sourceModuleFilter: '',
     loading: false,
@@ -28,6 +31,7 @@ export const store = new MelodiStore({
   mutations: {
     SET_TAB(state, tab: string) {
       state.activeTab = ['all', 'persons', 'companies'].includes(tab) ? tab : 'all';
+      state.page = 1;
     },
     SET_STATS(state, stats: any) {
       state.stats = {
@@ -37,14 +41,25 @@ export const store = new MelodiStore({
         customers: Number(stats?.customers || 0),
       };
     },
-    SET_ITEMS(state, items: any[]) {
+    SET_ITEMS(state, payload: any) {
+      const items = Array.isArray(payload) ? payload : payload?.items;
       state.items = Array.isArray(items) ? items : [];
+      state.total = Number(Array.isArray(payload) ? state.items.length : (payload?.total ?? state.items.length));
+    },
+    SET_PAGE(state, page: number) {
+      state.page = Math.max(1, Number(page) || 1);
+    },
+    SET_PER_PAGE(state, perPage: number) {
+      state.perPage = Math.max(1, Number(perPage) || 20);
+      state.page = 1;
     },
     SET_SEARCH(state, val: string) {
       state.search = val || '';
+      state.page = 1;
     },
     SET_SOURCE_FILTER(state, val: string) {
       state.sourceModuleFilter = val || '';
+      state.page = 1;
     },
     SET_LOADING(state, flag: boolean) {
       state.loading = Boolean(flag);
@@ -64,7 +79,9 @@ export const store = new MelodiStore({
       commit('SET_LOADING', true);
       commit('SET_ERROR', null);
       try {
-        const params = new URLSearchParams({ limit: '200' });
+        const limit = state.perPage || 20;
+        const offset = Math.max(0, ((state.page || 1) - 1) * limit);
+        const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
         if (state.activeTab === 'persons') params.set('contact_type', 'person');
         if (state.activeTab === 'companies') params.set('contact_type', 'company');
         if (state.search.trim()) params.set('search', state.search.trim());
@@ -75,7 +92,8 @@ export const store = new MelodiStore({
           api.get(`${API_BASE}/contacts?${params.toString()}`, { notifyOnError: false }),
         ]);
         commit('SET_STATS', unwrapData(statsRes, {}));
-        commit('SET_ITEMS', unwrapData(listRes, []));
+        const items = unwrapData(listRes, []);
+        commit('SET_ITEMS', { items, total: listRes?.meta?.total ?? items.length });
       } catch (err: any) {
         commit('SET_ERROR', extractError(err, 'Erreur lors du chargement des contacts.'));
       } finally {

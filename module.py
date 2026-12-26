@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import Any
 
 from core.module import ApplicationModule, Permission
+from core.utils.url import _url
+from modules.melodi_contacts.components import contact_filter_comp
 from modules.melodi_contacts.config import ContactTables
 from modules.melodi_contacts.controllers.api import ContactAPIController
 from modules.melodi_contacts.controllers.web import ContactWebController
@@ -106,6 +108,30 @@ class ContactsModule(ApplicationModule):
             description="Détache branch_id d'un contact si l'agence est supprimée.",
         )
 
+    def _register_components(self) -> None:
+        if getattr(self, "app", None) and getattr(self.app, "component_registry", None):
+            self.register_many_components({
+                "contact_filter": contact_filter_comp,
+                "contact_filter_comp": contact_filter_comp,
+            })
+
+    def _register_assets(self) -> None:
+        def _resolve_url(context: dict[str, Any]) -> str:
+            opts: dict[str, Any] = {"module": "melodi_contacts", "path": ["components", "index.js"]}
+            if context.get("app_version"):
+                opts["v"] = context["app_version"]
+            return _url("static", opts)
+
+        self.enqueue_script(
+            "melodi-contacts-components",
+            _resolve_url,
+            scope="all",
+            priority=20,
+            deps=("base-components-index",),
+            location="body",
+            type="module",
+        )
+
     async def load(self) -> None:
         self.permissions = self._get_permissions()
         self.contact_service = ContactService(self)
@@ -116,6 +142,8 @@ class ContactsModule(ApplicationModule):
         self._register_actions()
         self._register_routes()
         self._register_navigation()
+        self._register_components()
+        self._register_assets()
 
         # Intégrations 100 % optionnelles (le module fonctionne seul sans geo ni branches)
         await self.integration_with_module("melodi_geo", self._integrate_with_geo)
