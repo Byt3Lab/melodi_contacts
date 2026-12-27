@@ -1,2 +1,0 @@
-import{MelodiContactSelect as o}from"./melodi-contact-select.js";const e={"melodi-contact-select":o,MelodiContactSelect:o};typeof window<"u"&&(window.melodi=window.melodi||{},typeof window.melodi.registerComponents=="function"?window.melodi.registerComponents(e):window.melodi.components=Object.assign(window.melodi.components||{},e));var t=e;export{o as MelodiContactSelect,t as default,e as melodiContactsComponents};
-//# sourceMappingURL=index.js.map

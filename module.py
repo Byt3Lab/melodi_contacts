@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from core.module import ApplicationModule, Permission
+from core.module import ApplicationModule, Perm
 from core.utils.url import _url
 from modules.melodi_contacts.components import contact_filter_comp
 from modules.melodi_contacts.config import ContactTables
@@ -18,11 +18,10 @@ class ContactsModule(ApplicationModule):
         super().__init__(name="melodi_contacts", router_name="melodi_contacts")
         self.contact_service: ContactService | None = None
 
-    def _get_permissions(self) -> list[Permission]:
-        return [
-            Permission(self, "contacts:read", description="Consulter l'annuaire des contacts et tiers"),
-            Permission(self, "contacts:write", description="Créer, modifier et supprimer les contacts et tiers"),
-        ]
+    permissions = [
+        Perm("contacts:read", description="Consulter l'annuaire des contacts et tiers"),
+        Perm("contacts:write", description="Créer, modifier et supprimer les contacts et tiers"),
+    ]
 
     async def run_dev_migrations(self) -> None:
         from modules.melodi_contacts.models import ContactAddressModel, ContactChannelModel, ContactModel
@@ -133,7 +132,6 @@ class ContactsModule(ApplicationModule):
         )
 
     async def load(self) -> None:
-        self.permissions = self._get_permissions()
         self.contact_service = ContactService(self)
 
         if getattr(getattr(self.app, "server", None), "app", None) and self.app.server.app.debug:
